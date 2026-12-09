@@ -83,10 +83,10 @@ None of this happens with a keyboard and mouse plugged straight into the other c
 
 ### What it changes
 
-While gaming mode is on and Deskflow is running, the plugin turns off key repeat on this desktop and stops fcitx5 (Omarchy's `omarchy-fcitx5` unit). Switching gaming mode or Deskflow off puts both back. The switch is remembered across restarts. The trade-offs while it's on:
+While gaming mode is on and Deskflow is running, the plugin turns off key repeat on this desktop. If fcitx5 still changes its keymap as focus moves (the fcitx5 fix in Setup isn't applied), it also stops fcitx5 (Omarchy's `omarchy-fcitx5` unit). Switching gaming mode or Deskflow off puts both back; if putting something back fails, the plugin tries again the next time. The switch is remembered across restarts. The trade-offs while it's on:
 
 - Held keys don't repeat on either computer, so holding Backspace or an arrow key acts once. That's why it's best left off outside games.
-- fcitx5 features don't work, including Shift+CapsLock compose sequences and input methods for languages such as Chinese, Japanese or Korean.
+- Without the fcitx5 fix, fcitx5 features don't work, including Shift+CapsLock compose sequences and input methods for languages such as Chinese, Japanese or Korean. With the fix, fcitx5 keeps running.
 
 Each of these changes rebuilds the keyboard, and Deskflow would keep using the old one. So the plugin restarts Deskflow when gaming mode switches on or off, and after any Hyprland config reload. The other computer reconnects for a moment each time.
 
@@ -96,10 +96,16 @@ Gaming mode doesn't stop the pointer leaving the game. A fast flick or a game re
 
 ### If something goes wrong
 
-- **The pointer reaches the other computer but typing doesn't:** switch Deskflow off and on in the panel.
+- **The pointer reaches the other computer but typing doesn't:** move the pointer back to this computer and out again; if that doesn't help, switch Deskflow off and on in the panel. If it keeps happening, open **Setup** and use **Fix** on "Stop fcitx5 cutting off the keyboard" (see below).
 - **A key keeps acting as if held:** press and release it once, on either keyboard.
 - **The pointer won't leave this computer:** Scroll Lock is probably still on; the bar icon shows a lock when it is. This happens when the other computer disconnects while the pointer is locked there: the pointer comes back here and stays locked. On Wayland, Deskflow only sees your keys while the pointer is on another computer, so pressing Scroll Lock here does nothing. The plugin notices this and releases the lock within a few seconds (it restarts Deskflow). If it's still stuck, click **Release** in the panel's lock notice, or switch Deskflow off and on.
 - **The pointer is stuck on the other computer and nothing reaches it:** the other computer's Deskflow client has lost the connection. Restart Deskflow on the other computer, or switch Deskflow off and on in this panel. If your keyboard and mouse are both on the other side, plug something into this computer or use the other computer's own keyboard to restart its client.
+
+### Typing stops reaching the other computer (fcitx5)
+
+Omarchy runs the input method fcitx5, which by default changes its keymap every time focus moves on this desktop. Each keymap change makes Hyprland (0.57 and earlier) replace the keyboard it hands Deskflow, and the replacement only starts sending keys after the pointer next crosses a screen edge. The mouse keeps working, so it looks as if only the keyboard dropped.
+
+Setup's **Fix** sets `PersistentVirtualKeyboard=True` in `~/.config/fcitx5/conf/waylandim.conf` and restarts fcitx5 and Deskflow once. fcitx5 then keeps one keyboard for the whole session and stops changing the keymap as focus moves. Input methods and Shift+CapsLock compose keep working. To undo it, delete that line and run `systemctl --user restart omarchy-fcitx5`.
 
 ## Files it touches
 
@@ -107,6 +113,7 @@ Gaming mode doesn't stop the pointer leaving the game. A fast flick or a game re
 - `~/.config/Deskflow/tls/`: certificate, `trusted-clients`, `trusted-servers`.
 - `~/.config/systemd/user/omarchy-deskflow.service`: runs `deskflow-core server|client`.
 - `~/.config/omarchy-deskflow/` and `~/.local/state/omarchy-deskflow/`.
+- `~/.config/fcitx5/conf/waylandim.conf`: only if you click **Fix** on the fcitx5 check in Setup. It adds `PersistentVirtualKeyboard=True` and leaves the rest of the file alone.
 
 ## Removing it
 
