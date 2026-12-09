@@ -3,6 +3,7 @@ import QtQuick.Controls as QQC
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Bar widget for Deskflow, as server or client. All work goes through
@@ -21,9 +22,9 @@ Panel {
     var url = String(Qt.resolvedUrl("bin/deskflowctl"))
     try { return decodeURIComponent(url.replace(/^file:\/\//, "")) } catch (e) { return "" }
   }
-  readonly property color foreground: bar ? bar.foreground : Color.foreground
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color dim: Qt.darker(foreground, 1.55)
-  readonly property color accent: Color.accent
+  readonly property color accent: Commons.Color.accent
   readonly property string fontFamily: (bar && bar.fontFamily) ? bar.fontFamily : Style.font.family
   readonly property string glyph: "\u{f037a}"      // nf-md-monitor_multiple
   readonly property string lockGlyph: "\u{f033e}"  // nf-md-lock
@@ -391,7 +392,7 @@ Panel {
           width: parent.width
           textFormat: Text.PlainText
           text: root.error
-          color: root.bar ? root.bar.urgent : Color.urgent
+          color: root.bar ? root.bar.urgent : Commons.Color.urgent
           font.family: root.fontFamily
           font.pixelSize: Style.font.bodySmall
           wrapMode: Text.WordWrap

@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Setup: pick server or client, name this computer, then work down a checklist
@@ -20,10 +21,10 @@ Item {
   function show() { shown = true; refresh() }
   function hide() { shown = false; stopPair(); closed() }
 
-  readonly property color fg: Color.popups.text
-  readonly property color bg: Color.popups.background
-  readonly property color accent: Color.accent
-  readonly property color urgent: Color.urgent
+  readonly property color fg: Commons.Color.popups.text
+  readonly property color bg: Commons.Color.popups.background
+  readonly property color accent: Commons.Color.accent
+  readonly property color urgent: Commons.Color.urgent
   readonly property color dim: Qt.rgba(fg.r, fg.g, fg.b, 0.6)
   readonly property color hairline: Qt.rgba(fg.r, fg.g, fg.b, 0.16)
   readonly property string fontFamily: Style.font.family
