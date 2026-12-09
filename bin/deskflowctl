@@ -19,6 +19,7 @@
 #   deskflowctl unlock                    release a Scroll Lock (restarts the service)
 #   deskflowctl lock-warning NAME         notify if gaming mode is off while locked to NAME
 #   deskflowctl gaming on|off|toggle|status   key repeat + fcitx5 off for games on the other computer
+#   deskflowctl fcitx-fix                 stop fcitx5 cutting off the keyboard Deskflow gets
 #   deskflowctl fetch-server-fingerprint <host>   (client)
 #   deskflowctl trust-server <fingerprint>        (client)
 #   deskflowctl pair                      (server) wait for an untrusted computer, print its fingerprint
@@ -160,14 +161,16 @@ lua_config() { [ -f "$cfg_home/hypr/hyprland.lua" ]; }
 
 # ---------------------------------------------------------------- gaming mode
 # Gaming mode (the panel's switch) is for playing a game on the other computer. Two desktop features
-# break games while Deskflow holds the keyboard (Hyprland's input capture, as of 0.56):
+# break games while Deskflow holds the keyboard (Hyprland's input capture, as of 0.57):
 #  - Hyprland repeats held keys itself, as key-up + key-down pairs at input:repeat_rate. A game
 #    sees a held W as W tapped ~40 times a second (Call of Duty: "Client command overflow").
 #  - Each keymap change rebuilds the keyboard handed to Deskflow, losing the release of a key
 #    held at that moment, so the key stays down on the other computer. fcitx5 re-sends its
-#    keymap whenever focus moves.
-# While gaming mode is on and Deskflow runs (as the server): key repeat is off and Omarchy's
-# fcitx5 unit is stopped. Both come back when gaming mode or Deskflow is switched off.
+#    keymap whenever focus moves, unless PersistentVirtualKeyboard is on (see fcitx below).
+# While gaming mode is on and Deskflow runs (as the server): key repeat is off, and Omarchy's
+# fcitx5 unit is stopped if it still re-sends its keymap. Both come back when gaming mode or
+# Deskflow is switched off. A marker file records each change and is removed only once the
+# restore has worked, so a failed restore is retried on the next sync.
 gaming_flag=$state_dir/gaming
 gaming_repeat=$state_dir/gaming-repeat-rate
 gaming_fcitx=$state_dir/gaming-stopped-fcitx5
@@ -182,6 +185,31 @@ hypr_repeat() { # rate
 gaming_changed=""
 hypr_repeat_now() { hyprctl getoption input:repeat_rate -j 2>/dev/null | jq -r '.int // empty'; }
 fcitx_keyboard_up() { hyprctl devices -j 2>/dev/null | jq -e '[.keyboards[].name] | any(test("fcitx"))' >/dev/null; }
+
+# fcitx5 keyboard fix. By default fcitx5 drops and re-creates its virtual keyboard as focus
+# moves, which changes the keymap each time: Hyprland then rebuilds the keyboard it hands
+# Deskflow and never sets the new one emulating, so keys stop reaching the other computer
+# until the pointer crosses back. waylandim's PersistentVirtualKeyboard keeps one virtual
+# keyboard for the session, which stops those keymap changes (measured: 26 -> 0 over 14
+# focus changes) without giving up input methods or compose.
+fcitx_conf=$cfg_home/fcitx5/conf/waylandim.conf
+fcitx_installed() { systemctl --user cat "$fcitx_unit" >/dev/null 2>&1; }
+fcitx_in_use() { systemctl --user is-enabled --quiet "$fcitx_unit" 2>/dev/null || systemctl --user is-active --quiet "$fcitx_unit"; }
+fcitx_persistent() { grep -qE '^PersistentVirtualKeyboard=True[[:space:]]*$' "$fcitx_conf" 2>/dev/null; }
+fcitx_persist() {
+  fcitx_persistent && return 0
+  mkdir -p "${fcitx_conf%/*}"
+  local tmp; tmp=$(mktemp "$fcitx_conf.XXXXXX") || return 1
+  { grep -vE '^PersistentVirtualKeyboard=' "$fcitx_conf" 2>/dev/null; echo 'PersistentVirtualKeyboard=True'; } > "$tmp"
+  mv -f "$tmp" "$fcitx_conf"
+  # fcitx5 reads the option at start; restarting it rebuilds the keyboard once more.
+  if systemctl --user is-active --quiet "$fcitx_unit"; then
+    systemctl --user restart "$fcitx_unit" && gaming_changed=1
+    for _ in 1 2 3 4 5 6 7 8 9 10; do fcitx_keyboard_up && break; sleep 0.3; done
+  fi
+  return 0
+}
+
 gaming_on() {
   have hyprctl || return 0
   mkdir -p "$state_dir"
@@ -190,30 +218,34 @@ gaming_on() {
     printf '%s\n' "$r" > "$gaming_repeat"
   fi
   if [ "$r" != 0 ]; then hypr_repeat 0; gaming_changed=1; fi
-  if systemctl --user is-active --quiet "$fcitx_unit"; then
-    systemctl --user stop "$fcitx_unit" && : > "$gaming_fcitx" && gaming_changed=1
+  if fcitx_persistent; then
+    fcitx_restore   # stopped by an older sync; with the fix in place it can run
+  elif systemctl --user is-active --quiet "$fcitx_unit"; then
+    : > "$gaming_fcitx"
+    if systemctl --user stop "$fcitx_unit"; then gaming_changed=1; else rm -f "$gaming_fcitx"; fi
   fi
   return 0
 }
-gaming_off() {
-  if [ -f "$gaming_repeat" ]; then
-    local r; r=$(cat "$gaming_repeat")
-    if [[ "$r" =~ ^[0-9]+$ ]] && have hyprctl && [ "$(hypr_repeat_now)" != "$r" ]; then
-      hypr_repeat "$r"; gaming_changed=1
-    fi
-    rm -f "$gaming_repeat"
-  fi
-  if [ -f "$gaming_fcitx" ]; then
-    rm -f "$gaming_fcitx"
-    if systemctl --user start "$fcitx_unit" 2>/dev/null; then
-      gaming_changed=1
-      # fcitx5 adds its virtual keyboard a moment after starting; wait so the
-      # Deskflow restart that follows comes after that keyboard change too.
-      for _ in 1 2 3 4 5 6 7 8 9 10; do fcitx_keyboard_up && break; sleep 0.3; done
-    fi
-  fi
-  return 0
+repeat_restore() {
+  [ -f "$gaming_repeat" ] || return 0
+  local r; r=$(cat "$gaming_repeat")
+  if ! [[ "$r" =~ ^[0-9]+$ ]]; then rm -f "$gaming_repeat"; return 0; fi   # unreadable: nothing to restore
+  have hyprctl || return 1
+  if [ "$(hypr_repeat_now)" != "$r" ]; then hypr_repeat "$r"; gaming_changed=1; fi
+  # Keep the marker unless Hyprland now reports the saved rate.
+  [ "$(hypr_repeat_now)" = "$r" ] && rm -f "$gaming_repeat"
 }
+fcitx_restore() {
+  [ -f "$gaming_fcitx" ] || return 0
+  if systemctl --user is-active --quiet "$fcitx_unit"; then rm -f "$gaming_fcitx"; return 0; fi
+  systemctl --user start "$fcitx_unit" 2>/dev/null || return 1   # marker stays: retried next time
+  gaming_changed=1
+  rm -f "$gaming_fcitx"
+  # fcitx5 adds its virtual keyboard a moment after starting; wait so the
+  # Deskflow restart that follows comes after that keyboard change too.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do fcitx_keyboard_up && break; sleep 0.3; done
+}
+gaming_off() { repeat_restore; fcitx_restore; return 0; }
 # Restart Deskflow if the keyboard was rebuilt while it ran (or "force": Hyprland reloaded).
 refresh_deskflow_keyboard() {
   { [ -n "$gaming_changed" ] || [ "${1:-}" = force ]; } && running || return 0
@@ -594,6 +626,10 @@ doctor() {
       else add firewall false true "Open port $port in the firewall" "ufw is on and blocks Deskflow." "Open port" terminal "sudo ufw allow $port/tcp comment Deskflow"; fi
     else add firewall true false "Firewall" "ufw is not running, so nothing blocks port $port."; fi
   fi
+  if [ "$r" = server ] && fcitx_installed && fcitx_in_use; then
+    if fcitx_persistent; then add fcitx true false "fcitx5 keeps its keyboard" "PersistentVirtualKeyboard is on, so fcitx5 no longer changes the keymap as focus moves and cuts off the keyboard Deskflow gets."
+    else add fcitx false true "Stop fcitx5 cutting off the keyboard" "fcitx5 changes the keymap whenever focus moves. Hyprland then loses the keyboard it gives Deskflow, so keys stop reaching the other computer while the mouse still works." "Fix" run "fcitx-fix"; fi
+  fi
   if [ "$r" = client ] && client_blocked; then
     add portal false true "Hyprland can't be controlled remotely yet" "Deskflow's client needs the RemoteDesktop portal, which xdg-desktop-portal-hyprland doesn't provide. Use this computer as the server instead."
   fi
@@ -863,6 +899,7 @@ case "${1:-state}" in
   links) render_links "${2:-}" ;;
   preset) shift; preset_cmd "$@" ;;
   gaming) gaming_cmd "${2:-status}" ;;
+  fcitx-fix) fcitx_persist; sync_gaming ;;
   # Release Deskflow's Scroll Lock. On Wayland the server only sees keys while the pointer is on
   # another computer, so a lock that ends up on this one (the other computer disconnected while
   # locked) can't be undone with the key. Restarting the service clears it.
