@@ -16,6 +16,7 @@
 #   deskflowctl ddc-set <key> <desktop-code> <other-code|none>
 #   deskflowctl apply <layout-json> [--dry-run]
 #   deskflowctl preset list|apply <id>|save <layout-json>|delete <id>|reapply [--hypr-only]
+#   deskflowctl preset rename <id> <name> [<note>]   new name (and note); the id stays
 #   deskflowctl unlock                    release a Scroll Lock (restarts the service)
 #   deskflowctl lock-warning NAME         notify if gaming mode is off while locked to NAME
 #   deskflowctl gaming on|off|toggle|status   key repeat + fcitx5 off for games on the other computer
@@ -515,7 +516,9 @@ preset_cmd() {
       id=$(jq -r '.id // ""' <<<"$layout"); [[ "$id" =~ ^[a-z0-9-]{1,40}$ ]] || id=$(slug "$name")
       [ -n "$id" ] || id=preset-$(date +%s)
       jq --argjson l "$layout" --arg id "$id" '
-        ($l | {id: $id, name, note: (.note // "" | .[0:240]), monitors, screens: (.screens // []), links: (.links // [])}) as $p
+        # Updating a preset keeps its note unless the layout brings one.
+        (first(.presets[] | select(.id == $id)) // null) as $old
+        | ($l | {id: $id, name, note: (.note // $old.note // "" | .[0:500]), monitors, screens: (.screens // []), links: (.links // [])}) as $p
         | if any(.presets[]; .id == $id) then .presets |= map(if .id == $id then $p else . end)
           else .presets += [$p] end
         | .computers = ((.computers // {}) + ([ $l.screens[]? | {key: .name, value: {width, height}} ] | from_entries))
@@ -523,6 +526,19 @@ preset_cmd() {
       # --current: the window saved exactly what it just applied.
       [ "${3:-}" = --current ] && mkdir -p "$state_dir" && printf '%s\n' "$id" > "$state_dir/preset"
       echo "$id" ;;
+    rename)
+      # The id stays, so the active preset and anything that applies it by id still match.
+      local id="${2:-}" name
+      jq -e --arg id "$id" 'any(.presets[]; .id == $id)' "$presets_file" >/dev/null || die "unknown preset: $id"
+      name=$(jq -rn --arg n "${3:-}" '$n | gsub("[[:space:]]+"; " ") | sub("^ "; "") | .[0:40] | sub(" $"; "")')
+      [ -n "$name" ] || die "a preset needs a name"
+      jq -e --arg id "$id" --arg n "$name" 'any(.presets[]; .id != $id and .name == $n) | not' "$presets_file" >/dev/null \
+        || die "another preset is already called $name"
+      jq --arg id "$id" --arg n "$name" --arg note "${4:-}" --argjson setnote "$([ $# -ge 4 ] && echo true || echo false)" '
+        .presets |= map(if .id == $id then .name = $n
+          | if $setnote then .note = ($note | gsub("[[:space:]]+"; " ") | sub("^ "; "") | .[0:500] | sub(" $"; "")) else . end
+          else . end)
+      ' "$presets_file" | write_presets ;;
     delete)
       jq --arg id "${2:-}" '.presets |= map(select(.id != $id))' "$presets_file" | write_presets
       [ "$(current_preset)" = "${2:-}" ] && rm -f "$state_dir/preset"; return 0 ;;
@@ -536,7 +552,7 @@ preset_cmd() {
       # A reload rebuilds Hyprland's keyboards, which leaves Deskflow with a dead one.
       [ "${2:-}" = --hypr-only ] && refresh_deskflow_keyboard force
       return 0 ;;
-    *) die "usage: deskflowctl preset list|apply <id>|save <json>|delete <id>|reapply [--hypr-only]" ;;
+    *) die "usage: deskflowctl preset list|apply <id>|save <json>|rename <id> <name> [<note>]|delete <id>|reapply [--hypr-only]" ;;
   esac
 }
 
