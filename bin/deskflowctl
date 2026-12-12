@@ -201,8 +201,12 @@ fcitx_persist() {
   fcitx_persistent && return 0
   mkdir -p "${fcitx_conf%/*}"
   local tmp; tmp=$(mktemp "$fcitx_conf.XXXXXX") || return 1
-  { grep -vE '^PersistentVirtualKeyboard=' "$fcitx_conf" 2>/dev/null; echo 'PersistentVirtualKeyboard=True'; } > "$tmp"
-  mv -f "$tmp" "$fcitx_conf"
+  # Keep every other setting. If the existing file can't be read, leave it alone.
+  if [ -e "$fcitx_conf" ]; then
+    grep -vE '^PersistentVirtualKeyboard=' "$fcitx_conf" > "$tmp"
+    [ $? -le 1 ] || { rm -f "$tmp"; echo "could not read $fcitx_conf; left it unchanged" >&2; return 1; }
+  fi
+  echo 'PersistentVirtualKeyboard=True' >> "$tmp" && mv -f "$tmp" "$fcitx_conf" || { rm -f "$tmp"; return 1; }
   # fcitx5 reads the option at start; restarting it rebuilds the keyboard once more.
   if systemctl --user is-active --quiet "$fcitx_unit"; then
     systemctl --user restart "$fcitx_unit" && gaming_changed=1
@@ -915,7 +919,7 @@ case "${1:-state}" in
   links) render_links "${2:-}" ;;
   preset) shift; preset_cmd "$@" ;;
   gaming) gaming_cmd "${2:-status}" ;;
-  fcitx-fix) fcitx_persist; sync_gaming ;;
+  fcitx-fix) fcitx_persist || exit 1; sync_gaming ;;
   # Release Deskflow's Scroll Lock. On Wayland the server only sees keys while the pointer is on
   # another computer, so a lock that ends up on this one (the other computer disconnected while
   # locked) can't be undone with the key. Restarting the service clears it.
