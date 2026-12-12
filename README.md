@@ -39,7 +39,7 @@ Needs: `deskflow` (setup installs it), `jq`, `openssl`. Optional: `ddcutil` for 
 |---|---|
 | Left click | Panel: on/off, layouts, address, fingerprint, start at login |
 | Middle click | Switch Deskflow on or off |
-| Panel keys | `S` on/off · `G` gaming mode · `A` start at login · `P` layouts · `1`–`9` apply a layout · `L` arrange monitors · `U` setup · `C` copy address · `O` Deskflow's own window |
+| Panel keys | `S` on/off · `G` gaming mode · `A` start at login · `P` layouts · `1`–`9` apply a layout · `L` arrange monitors · `E` edit presets · `U` setup · `C` copy address · `O` Deskflow's own window |
 | Terminal | `omarchy-shell deskflow layout` · `omarchy-shell deskflow setup` |
 
 ### Connecting a computer to this one (server)
