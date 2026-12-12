@@ -18,6 +18,8 @@ Item {
   signal setupRequested()
 
   function show() { shown = true; editingPreset = ""; load() }
+  // Open on one preset with its name and note ready to edit (the bar panel's pencil).
+  function editPreset(id) { loadedPreset = id; editingPreset = id; load() }
   function hide() { shown = false; closed() }
   property bool shown: false
 
@@ -250,7 +252,7 @@ Item {
       if (after === "applied") { root.dirty = false; root.say(err !== "" ? "Applied, with a warning: " + err : "Applied. Save it as a preset to switch back to it later.", err !== "") }
       else if (after.indexOf("applied-preset:") === 0) { root.loadedPreset = after.slice(15); root.say(err !== "" ? "Applied, with a warning: " + err : "Preset applied.", err !== ""); root.load() }
       else if (after === "saved") { root.loadedPreset = String(actionOut.text).trim(); root.say("Saved.", false); root.load() }
-      else if (after === "deleted") { root.loadedPreset = ""; root.say("Preset deleted.", false); root.load() }
+      else if (after === "deleted") { root.editingPreset = ""; root.loadedPreset = ""; root.say("Preset deleted.", false); root.load() }
       else if (after === "renamed") { root.editingPreset = ""; root.say("Preset updated.", false); root.reloadPresets() }
       else if (after === "ddc") { root.probe = null; root.say("Input switching saved for this monitor.", false); root.load() }
     }
@@ -654,7 +656,18 @@ Item {
                       onAccepted: pedit.commit()
                       Keys.onEscapePressed: pedit.cancel()
                     }
+                    Item {
+                      width: parent.width
+                      height: editButtons.implicitHeight
+                      Button {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Delete"
+                        enabled: !root.busy
+                        bordered: true; foreground: root.urgent; fontFamily: root.fontFamily; fontSize: Style.font.caption
+                        onClicked: { deleteDialog.target = pcard.modelData.id; deleteDialog.message = "Delete the preset “" + pcard.modelData.name + "”?"; deleteDialog.opened = true }
+                      }
                     Row {
+                      id: editButtons
                       anchors.right: parent.right
                       spacing: Style.space(6)
                       Button {
@@ -669,6 +682,7 @@ Item {
                         bordered: true; foreground: root.fg; fontFamily: root.fontFamily; fontSize: Style.font.caption
                         onClicked: pedit.commit()
                       }
+                    }
                     }
                   }
                   Row {

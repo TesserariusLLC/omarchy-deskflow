@@ -64,7 +64,7 @@ Not possible on Hyprland yet; see the note at the top. On a desktop whose portal
   - **Linux:** turn the output off in its display settings.
 
   You can put that reminder in the preset's note, so it shows each time you apply the preset.
-- **Changing a preset.** In the layout window, the pencil on a preset renames it and edits its note. To change its layout, click the preset to load it, move things, then press **Update preset**. Typing a different name there saves a copy instead.
+- **Changing a preset.** The pencil on a preset, in the bar panel or the layout window, opens its name and note for editing, with a Delete button beside them. To change its layout, click the preset to load it, move things, then press **Update preset**. Typing a different name there saves a copy instead.
 Presets are stored in `~/.config/omarchy-deskflow/presets.json`. The plugin points Deskflow at `~/.config/omarchy-deskflow/deskflow-server.conf`.
 
 ## Gaming mode
