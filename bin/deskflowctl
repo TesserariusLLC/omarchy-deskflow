@@ -519,14 +519,16 @@ preset_cmd() {
       name=$(jq -r '.name // "" | .[0:40]' <<<"$layout"); [ -n "$name" ] || die "a preset needs a name"
       id=$(jq -r '.id // ""' <<<"$layout")
       if ! [[ "$id" =~ ^[a-z0-9-]{1,40}$ ]]; then
-        # No id given: a preset with this name is updated. Otherwise the id comes from the
-        # name, and must not land on a renamed preset that still holds that id.
-        id=$(jq -r --arg n "$name" 'first(.presets[] | select(.name == $n) | .id) // ""' "$presets_file")
-        if [ -z "$id" ]; then
-          local base n=2; base=$(slug "$name"); [ -n "$base" ] || base=preset-$(date +%s)
-          id=$base
-          while jq -e --arg id "$id" 'any(.presets[]; .id == $id)' "$presets_file" >/dev/null; do id=${base:0:36}-$n; n=$((n + 1)); done
-        fi
+        # No id given: this is a new preset. It never replaces an existing one: a name
+        # already in use is refused, and the id (from the name) must be a free one, since a
+        # renamed preset still holds the id its old name produced.
+        jq -e --arg n "$name" 'any(.presets[]; .name == $n) | not' "$presets_file" >/dev/null \
+          || die "another preset is already called $name"
+        local base n=2; base=$(slug "$name"); [ -n "$base" ] || base=preset-$(date +%s)
+        id=$base
+        while jq -e --arg id "$id" 'any(.presets[]; .id == $id)' "$presets_file" >/dev/null; do id=${base:0:36}-$n; n=$((n + 1)); done
+      elif jq -e --arg id "$id" --arg n "$name" 'any(.presets[]; .id != $id and .name == $n)' "$presets_file" >/dev/null; then
+        die "another preset is already called $name"
       fi
       jq --argjson l "$layout" --arg id "$id" '
         # Updating a preset keeps its note unless the layout brings one.
