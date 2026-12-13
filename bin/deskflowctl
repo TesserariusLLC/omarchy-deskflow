@@ -517,8 +517,17 @@ preset_cmd() {
       local layout="${2:-}" name id
       valid_layout "$layout" || die "invalid layout"
       name=$(jq -r '.name // "" | .[0:40]' <<<"$layout"); [ -n "$name" ] || die "a preset needs a name"
-      id=$(jq -r '.id // ""' <<<"$layout"); [[ "$id" =~ ^[a-z0-9-]{1,40}$ ]] || id=$(slug "$name")
-      [ -n "$id" ] || id=preset-$(date +%s)
+      id=$(jq -r '.id // ""' <<<"$layout")
+      if ! [[ "$id" =~ ^[a-z0-9-]{1,40}$ ]]; then
+        # No id given: a preset with this name is updated. Otherwise the id comes from the
+        # name, and must not land on a renamed preset that still holds that id.
+        id=$(jq -r --arg n "$name" 'first(.presets[] | select(.name == $n) | .id) // ""' "$presets_file")
+        if [ -z "$id" ]; then
+          local base n=2; base=$(slug "$name"); [ -n "$base" ] || base=preset-$(date +%s)
+          id=$base
+          while jq -e --arg id "$id" 'any(.presets[]; .id == $id)' "$presets_file" >/dev/null; do id=${base:0:36}-$n; n=$((n + 1)); done
+        fi
+      fi
       jq --argjson l "$layout" --arg id "$id" '
         # Updating a preset keeps its note unless the layout brings one.
         (first(.presets[] | select(.id == $id)) // null) as $old

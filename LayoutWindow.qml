@@ -664,7 +664,8 @@ Item {
                         text: "Delete"
                         enabled: !root.busy
                         bordered: true; foreground: root.urgent; fontFamily: root.fontFamily; fontSize: Style.font.caption
-                        onClicked: { deleteDialog.target = pcard.modelData.id; deleteDialog.message = "Delete the preset “" + pcard.modelData.name + "”?"; deleteDialog.opened = true }
+                        // Focus leaves the fields first, so Enter answers the dialog and not the form.
+                        onClicked: { keys.forceActiveFocus(); deleteDialog.target = pcard.modelData.id; deleteDialog.message = "Delete the preset “" + pcard.modelData.name + "”?"; deleteDialog.opened = true }
                       }
                     Row {
                       id: editButtons
