@@ -169,6 +169,10 @@ Item {
     if (name === "") { say("Give the preset a name first.", true); return }
     var sameAsLoaded = false
     for (var i = 0; i < presets.length; i++) if (presets[i].id === loadedPreset && presets[i].name === name) sameAsLoaded = true
+    // A different name saves a copy, and a copy never replaces another preset.
+    if (!sameAsLoaded && presets.some(function(p) { return p.name === name })) {
+      say("Another preset is already called " + name + ". Click it to load it, then update it.", true); return
+    }
     var extra = { name: name }
     if (sameAsLoaded) extra.id = loadedPreset
     var args = ["preset", "save", layoutJson(extra)]
