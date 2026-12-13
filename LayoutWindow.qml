@@ -17,7 +17,9 @@ Item {
   signal closed()
   signal setupRequested()
 
-  function show() { shown = true; load() }
+  function show() { shown = true; editingPreset = ""; load() }
+  // Open on one preset with its name and note ready to edit (the bar panel's pencil).
+  function editPreset(id) { loadedPreset = id; editingPreset = id; load() }
   function hide() { shown = false; closed() }
   property bool shown: false
 
@@ -47,6 +49,7 @@ Item {
   property string selKind: ""    // "monitor" | "computer" | ""
   property int selIndex: -1
   property string saveName: ""
+  property string editingPreset: ""   // id of the preset whose name and note are being edited
   property var probe: null       // {key, current, inputs: [{code, label}]}
   property bool probing: probeProc.running
 
@@ -173,6 +176,12 @@ Item {
     run(args, "saved")
   }
   function deletePreset(id) { run(["preset", "delete", id], "deleted") }
+  function renamePreset(id, name, note) {
+    name = String(name).trim()
+    if (name === "") { say("Give the preset a name first.", true); return }
+    if (presets.some(function(p) { return p.id !== id && p.name === name })) { say("Another preset is already called " + name + ".", true); return }
+    run(["preset", "rename", id, name, String(note).trim()], "renamed")
+  }
 
   function addComputer(name, w, h) {
     var base = String(name || "").replace(/[^A-Za-z0-9._-]/g, "").slice(0, 64)
@@ -200,7 +209,28 @@ Item {
     setMonitors(list)
   }
 
+  // Refresh the preset list only: changes on the canvas that aren't applied yet stay.
+  function reloadPresets() { if (!listProc.running) listProc.running = true }
+
   // ---------------------------------------------------------------- processes
+  Process {
+    id: listProc
+    command: [root.ctl, "preset", "list"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(text)
+          if (!(d.presets instanceof Array)) return
+          // The loaded preset's name is in the save field; follow a rename unless it was edited there.
+          var before = "", now = ""
+          for (var i = 0; i < root.presets.length; i++) if (root.presets[i].id === root.loadedPreset) before = root.presets[i].name
+          for (var j = 0; j < d.presets.length; j++) if (d.presets[j].id === root.loadedPreset) now = d.presets[j].name
+          if (now !== "" && root.saveName === before) root.saveName = now
+          root.presets = d.presets
+        } catch (e) {}
+      }
+    }
+  }
   Process {
     id: loadProc
     command: [root.ctl, "monitors"]
@@ -222,7 +252,8 @@ Item {
       if (after === "applied") { root.dirty = false; root.say(err !== "" ? "Applied, with a warning: " + err : "Applied. Save it as a preset to switch back to it later.", err !== "") }
       else if (after.indexOf("applied-preset:") === 0) { root.loadedPreset = after.slice(15); root.say(err !== "" ? "Applied, with a warning: " + err : "Preset applied.", err !== ""); root.load() }
       else if (after === "saved") { root.loadedPreset = String(actionOut.text).trim(); root.say("Saved.", false); root.load() }
-      else if (after === "deleted") { root.loadedPreset = ""; root.say("Preset deleted.", false); root.load() }
+      else if (after === "deleted") { root.editingPreset = ""; root.loadedPreset = ""; root.say("Preset deleted.", false); root.load() }
+      else if (after === "renamed") { root.editingPreset = ""; root.say("Preset updated.", false); root.reloadPresets() }
       else if (after === "ddc") { root.probe = null; root.say("Input switching saved for this monitor.", false); root.load() }
     }
   }
@@ -582,7 +613,8 @@ Item {
                   readonly property bool isLoaded: modelData.id === root.loadedPreset
                   readonly property bool isCurrent: modelData.id === root.currentPreset
                   width: sideColumn.width
-                  implicitHeight: prow.implicitHeight + Style.space(12)
+                  readonly property bool editing: modelData.id === root.editingPreset
+                  implicitHeight: (editing ? pedit.implicitHeight : prow.implicitHeight) + Style.space(12)
                   radius: Style.cornerRadius
                   color: isLoaded ? Style.selectedFillFor(root.fg, root.accent) : Style.normalFillFor(root.fg, root.accent)
                   borderSpec: Border.controlSpec(isLoaded ? "selected" : (pmouse.containsMouse ? "hover" : "normal"), root.fg, root.accent)
@@ -590,15 +622,77 @@ Item {
                     id: pmouse
                     anchors.fill: parent
                     hoverEnabled: true
+                    enabled: !pcard.editing
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: { root.loadedPreset = pcard.modelData.id; root.load() }
+                    onClicked: { root.editingPreset = ""; root.loadedPreset = pcard.modelData.id; root.load() }
+                  }
+                  // Name and note, edited in place. The layout itself is changed on the
+                  // canvas and saved with "Update preset".
+                  Column {
+                    id: pedit
+                    visible: pcard.editing
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Style.space(8); rightMargin: Style.space(8) }
+                    spacing: Style.space(6)
+                    function begin() { editName.text = pcard.modelData.name; editNote.text = pcard.modelData.note || ""; editNote.cursorPosition = 0; editName.forceActiveFocus(); editName.selectAll() }
+                    function commit() { if (!root.busy) root.renamePreset(pcard.modelData.id, editName.text, editNote.text) }
+                    function cancel() { root.editingPreset = ""; keys.forceActiveFocus() }
+                    Component.onCompleted: if (pcard.editing) Qt.callLater(begin)
+                    onVisibleChanged: if (visible) begin(); else if (editName.activeFocus || editNote.activeFocus) keys.forceActiveFocus()
+                    TextField {
+                      id: editName
+                      width: parent.width
+                      placeholderText: "Preset name"
+                      foreground: root.fg; font.family: root.fontFamily; font.pixelSize: Style.font.bodySmall
+                      maximumLength: 40
+                      onAccepted: pedit.commit()
+                      Keys.onEscapePressed: pedit.cancel()
+                    }
+                    TextField {
+                      id: editNote
+                      width: parent.width
+                      placeholderText: "Note (optional), shown when you switch to it"
+                      foreground: root.fg; font.family: root.fontFamily; font.pixelSize: Style.font.caption
+                      maximumLength: 500
+                      onAccepted: pedit.commit()
+                      Keys.onEscapePressed: pedit.cancel()
+                    }
+                    Item {
+                      width: parent.width
+                      height: editButtons.implicitHeight
+                      Button {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Delete"
+                        enabled: !root.busy
+                        bordered: true; foreground: root.urgent; fontFamily: root.fontFamily; fontSize: Style.font.caption
+                        // Focus leaves the fields first, so Enter answers the dialog and not the form.
+                        onClicked: { keys.forceActiveFocus(); deleteDialog.target = pcard.modelData.id; deleteDialog.message = "Delete the preset “" + pcard.modelData.name + "”?"; deleteDialog.opened = true }
+                      }
+                    Row {
+                      id: editButtons
+                      anchors.right: parent.right
+                      spacing: Style.space(6)
+                      Button {
+                        text: "Cancel"
+                        bordered: true; foreground: root.fg; fontFamily: root.fontFamily; fontSize: Style.font.caption
+                        onClicked: pedit.cancel()
+                      }
+                      Button {
+                        text: "Save"
+                        enabled: !root.busy && editName.text.trim() !== ""
+                        selected: true
+                        bordered: true; foreground: root.fg; fontFamily: root.fontFamily; fontSize: Style.font.caption
+                        onClicked: pedit.commit()
+                      }
+                    }
+                    }
                   }
                   Row {
                     id: prow
+                    visible: !pcard.editing
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: Style.space(10); rightMargin: Style.space(6) }
                     spacing: Style.space(6)
                     Column {
-                      width: parent.width - applyBtn.width - delBtn.width - Style.space(12)
+                      width: parent.width - applyBtn.width - editBtn.width - delBtn.width - Style.space(18)
                       anchors.verticalCenter: parent.verticalCenter
                       Label { width: parent.width; elide: Text.ElideRight; text: pcard.modelData.name + (pcard.isCurrent ? "   active" : ""); font.bold: true }
                       Label { width: parent.width; elide: Text.ElideRight; color: root.dim; font.pixelSize: Style.font.caption; text: pcard.modelData.note || ""; visible: text !== "" }
@@ -609,6 +703,14 @@ Item {
                       text: "Apply"
                       bordered: true; foreground: root.fg; fontFamily: root.fontFamily; fontSize: Style.font.caption
                       onClicked: root.applyPreset(pcard.modelData.id)
+                    }
+                    Button {
+                      id: editBtn
+                      anchors.verticalCenter: parent.verticalCenter
+                      text: "\u{f03eb}"  // nf-md-pencil
+                      tooltipText: "Rename, or edit the note"
+                      foreground: root.dim; fontFamily: root.fontFamily; fontSize: Style.font.caption
+                      onClicked: root.editingPreset = pcard.modelData.id
                     }
                     Button {
                       id: delBtn

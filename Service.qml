@@ -9,6 +9,7 @@ import Quickshell.Hyprland
 // (a reload brings every monitor back at its configured position).
 //
 //   omarchy-shell deskflow layout     open the layout window
+//   omarchy-shell deskflow edit <id>  open it on a preset, ready to rename
 //   omarchy-shell deskflow setup      open the setup window
 //   omarchy-shell deskflow close      close whichever is open
 Scope {
@@ -28,6 +29,11 @@ Scope {
   readonly property string ctl: sourceDir + "/bin/deskflowctl"
 
   function openLayout() { setupLoader.active = false; layoutLoader.active = true; if (layoutLoader.item) layoutLoader.item.show() }
+  function editPreset(id) {
+    if (!/^[a-z0-9-]{1,40}$/.test(id)) { openLayout(); return }
+    openLayout()
+    if (layoutLoader.item) layoutLoader.item.editPreset(id)
+  }
   function openSetup() { layoutLoader.active = false; setupLoader.active = true; if (setupLoader.item) setupLoader.item.show() }
   function closeAll() {
     if (layoutLoader.item) layoutLoader.item.hide()
@@ -37,6 +43,7 @@ Scope {
   IpcHandler {
     target: "deskflow"
     function layout(): void { root.openLayout() }
+    function edit(id: string): void { root.editPreset(id) }
     function setup(): void { root.openSetup() }
     function close(): void { root.closeAll() }
   }

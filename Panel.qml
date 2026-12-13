@@ -29,6 +29,7 @@ Panel {
   readonly property string glyph: "\u{f037a}"      // nf-md-monitor_multiple
   readonly property string lockGlyph: "\u{f033e}"  // nf-md-lock
   readonly property string copyGlyph: "\u{f018f}"  // nf-md-content_copy
+  readonly property string editGlyph: "\u{f03eb}"  // nf-md-pencil
 
   property bool loaded: false
   property bool running: false
@@ -94,6 +95,12 @@ Panel {
   // A screen counts as connected when it is the only client in the layout
   // and someone is connected; Deskflow doesn't log client names at Info level.
   function screenConnected(n) { return running && clients > 0 && clientScreens.length === 1 && clientScreens[0] === n }
+  function editPreset(id) { Quickshell.execDetached(["omarchy-shell", "deskflow", "edit", id]); root.close() }
+  // Edit presets: the layout window, on the active preset (else the first) ready to rename.
+  function editPresets() {
+    if (presets.length === 0) return
+    editPreset(preset !== "" && presets.some(function(p) { return p.id === preset }) ? preset : presets[0].id)
+  }
   function openWindow(which) { Quickshell.execDetached(["omarchy-shell", "deskflow", which]); root.close() }
   function screenCaption(n) {
     if (n === serverName) return "this PC"
@@ -264,7 +271,7 @@ Panel {
       id: cardColumn
       anchors.verticalCenter: parent.verticalCenter
       x: Style.space(10)
-      width: parent.width - Style.space(20)
+      width: parent.width - Style.space(24) - cardEdit.width
       spacing: Style.space(2)
       Body {
         width: parent.width
@@ -281,6 +288,15 @@ Panel {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: root.applyPreset(card.preset.id)
+    }
+    // Opens the layout window on this preset, with its name and note ready to edit.
+    Button {
+      id: cardEdit
+      anchors { right: parent.right; rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+      iconText: root.editGlyph
+      tooltipText: "Rename, change or delete this preset"
+      foreground: root.dim; fontFamily: root.fontFamily; fontSize: Style.font.caption
+      onClicked: root.editPreset(card.preset.id)
     }
   }
 
@@ -342,6 +358,7 @@ Panel {
         else if (t === "c" || t === "C") root.copy(root.ip !== "" ? root.ip : "", "Address")
         else if (t === "o" || t === "O") { Quickshell.execDetached(["deskflow"]); root.close() }
         else if (t === "l" || t === "L") root.openWindow("layout")
+        else if (t === "e" || t === "E") root.editPresets()
         else if (t === "u" || t === "U") root.openWindow("setup")
         else if (t === "r" || t === "R") root.refresh()
         else if (t === "p" || t === "P") root.presetsOpen = !root.presetsOpen
@@ -520,13 +537,26 @@ Panel {
               text: "Keys 1–" + Math.min(root.presets.length, 9) + " switch, P hides this list."
             }
           }
-          Button {
+          Row {
             width: parent.width
-            text: "Arrange monitors…"
-            tooltipText: "Drag monitors and computers into place, then save presets (L)"
-            foreground: root.foreground; fontFamily: root.fontFamily; fontSize: Style.font.bodySmall
-            bordered: true
-            onClicked: root.openWindow("layout")
+            spacing: Style.space(8)
+            Button {
+              width: (parent.width - Style.space(8)) / 2
+              text: "Arrange monitors"
+              tooltipText: "Drag monitors and computers into place, then save the layout as a preset (L)"
+              foreground: root.foreground; fontFamily: root.fontFamily; fontSize: Style.font.bodySmall
+              bordered: true
+              onClicked: root.openWindow("layout")
+            }
+            Button {
+              width: (parent.width - Style.space(8)) / 2
+              text: "Edit presets"
+              tooltipText: "Rename, change or delete a saved preset (E)"
+              enabled: root.presets.length > 0
+              foreground: root.foreground; fontFamily: root.fontFamily; fontSize: Style.font.bodySmall
+              bordered: true
+              onClicked: root.editPresets()
+            }
           }
         }
 

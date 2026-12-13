@@ -39,7 +39,7 @@ Needs: `deskflow` (setup installs it), `jq`, `openssl`. Optional: `ddcutil` for 
 |---|---|
 | Left click | Panel: on/off, layouts, address, fingerprint, start at login |
 | Middle click | Switch Deskflow on or off |
-| Panel keys | `S` on/off · `G` gaming mode · `A` start at login · `P` layouts · `1`–`9` apply a layout · `L` arrange monitors · `U` setup · `C` copy address · `O` Deskflow's own window |
+| Panel keys | `S` on/off · `G` gaming mode · `A` start at login · `P` layouts · `1`–`9` apply a layout · `L` arrange monitors · `E` edit presets · `U` setup · `C` copy address · `O` Deskflow's own window |
 | Terminal | `omarchy-shell deskflow layout` · `omarchy-shell deskflow setup` |
 
 ### Connecting a computer to this one (server)
@@ -64,6 +64,7 @@ Not possible on Hyprland yet; see the note at the top. On a desktop whose portal
   - **Linux:** turn the output off in its display settings.
 
   You can put that reminder in the preset's note, so it shows each time you apply the preset.
+- **Changing a preset.** The pencil on a preset, in the bar panel or the layout window, opens its name and note for editing, with a Delete button beside them. To change its layout, click the preset to load it, move things, then press **Update preset**. Typing a different name there saves a copy instead.
 Presets are stored in `~/.config/omarchy-deskflow/presets.json`. The plugin points Deskflow at `~/.config/omarchy-deskflow/deskflow-server.conf`.
 
 ## Gaming mode
